@@ -12,6 +12,12 @@ struct AboutTab: View {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
     }
 
+    /// LOCAL: set in Info.plist on the local/leovvay branch. The version and
+    /// build number stay upstream's, so Sparkle compares versions as usual.
+    private var localBuild: String? {
+        Bundle.main.object(forInfoDictionaryKey: "ClipbaraLocalBuild") as? String
+    }
+
     var body: some View {
         VStack(spacing: 16) {
             Spacer()
@@ -26,6 +32,12 @@ struct AboutTab: View {
             Text("Version \(appVersion) (\(buildNumber))")
                 .font(.callout)
                 .foregroundStyle(.secondary)
+
+            if let localBuild {
+                Text(verbatim: localBuild)
+                    .font(.callout)
+                    .foregroundStyle(.orange)
+            }
 
             Text("A simple clipboard manager for macOS.")
                 .font(.callout)
