@@ -14,7 +14,7 @@ app reports 1.5.7 (53). Moved onto it on 2026-12-13; before that the base was
 | Branch | Based on | What it holds |
 |---|---|---|
 | `perf/memory-and-speed` | the latest upstream release tag | The fixes, one per commit, written to be merged upstream |
-| `local/leovvay` | `perf/memory-and-speed` | The same code plus the commits marked `LOCAL:` (this file, the build script, the build marker, update checks off, the thumbnail cache emptied on hide) |
+| `local/leovvay` | `perf/memory-and-speed` | The same code plus the commits marked `LOCAL:` (this file, the build script, the build marker, update checks off, the thumbnail cache emptied on hide) and one fix waiting to go upstream (see below) |
 | `archive/<version>/…` | | The two branches as they were on an older base, kept when they are moved to a new one |
 
 Remotes in this clone: `origin` is `leovvay/Clipbara`, `upstream` is
@@ -88,6 +88,20 @@ footprint Clipbara
 in view when the panel closes keep about 1 MB each) and "CoreAnimation" about
 1-2 MB. Before this fix, after browsing, they held the decoded thumbnails and
 their Core Animation copies (tens of MB).
+
+## Waiting to go upstream
+
+One commit on `local/leovvay` is not marked `LOCAL:`: "Drop sizes of deleted
+image clips without reading any image". It fixes fix 8 above and is written
+to be sent upstream with it (pull request #102, `perf/image-memory`); until
+then it lives only here, after the `LOCAL:` commits. When upstream has it,
+it drops out on the next rebase.
+
+At launch, fix 8 dropped the saved sizes of deleted clips by fetching every
+image clip, which read their data too and left the app 12-14 MB larger for
+minutes to hours after each launch on a history that had been used. Now the
+saved clips are only counted, in chunks; a chunk that comes up short is split
+until the missing clips are found, and no clip is read.
 
 The bundle identifier (`com.minsang.PasteClip`), the store location
 (`~/Library/Application Support/com.minsang.PasteClip/`) and the preferences
@@ -164,7 +178,7 @@ oldlocal=$(git rev-parse local/leovvay)
 oldbasesha=$(git merge-base "$old" "$new")    # the old base, for the range-diff
 git switch perf/memory-and-speed
 git rebase "$new"                  # a fix upstream took as is becomes empty and drops out
-git rebase --onto perf/memory-and-speed "$old" local/leovvay   # only the LOCAL: commits move
+git rebase --onto perf/memory-and-speed "$old" local/leovvay   # only the commits after perf/memory-and-speed move
 git range-diff "$oldbasesha..$old" "$new..perf/memory-and-speed"   # "=" means unchanged
 git range-diff "$oldbasesha..$oldlocal" "$new..local/leovvay"
 ```

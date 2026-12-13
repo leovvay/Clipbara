@@ -79,11 +79,9 @@ final class ImageByteCounts {
         guard let container, !counts.isEmpty else { return }
         let saved = Set(counts.keys)
         Task {
-            guard let remaining = await Task.detached(priority: .background, operation: {
-                Self.imageClipIDs(in: container)
-            }).value else { return }
-            let deleted = saved.subtracting(remaining)
-            guard !deleted.isEmpty else { return }
+            guard let deleted = await Task.detached(priority: .background, operation: {
+                Self.goneClipIDs(of: saved, in: container)
+            }).value, !deleted.isEmpty else { return }
             for id in deleted {
                 counts[id] = nil
             }
@@ -123,12 +121,39 @@ final class ImageByteCounts {
         return result
     }
 
-    private nonisolated static func imageClipIDs(in container: ModelContainer) -> Set<UUID>? {
+    /// The clips in `saved` that no longer exist, or nil if a query failed.
+    ///
+    /// Only counts, never fetches: fetching clips loads each row with its
+    /// image data, which left the emptied memory charged to the app for
+    /// minutes to hours after every launch. The ids are counted in chunks;
+    /// a chunk that comes up short is split in halves until the missing ids
+    /// are found, a few counts per deleted clip.
+    private nonisolated static func goneClipIDs(of saved: Set<UUID>, in container: ModelContainer) -> Set<UUID>? {
         let context = ModelContext(container)
-        let image = ContentType.image.rawValue
-        var descriptor = FetchDescriptor<ClipboardItem>(predicate: #Predicate { $0.contentTypeRaw == image })
-        descriptor.propertiesToFetch = [\.id]
-        guard let items = try? context.fetch(descriptor) else { return nil }
-        return Set(items.map(\.id))
+        let ids = Array(saved)
+        // Each query binds at most this many ids, far below SQLite's limit.
+        let chunkSize = 500
+        var pending = stride(from: 0, to: ids.count, by: chunkSize).map {
+            ids[$0..<min($0 + chunkSize, ids.count)]
+        }
+        var gone: Set<UUID> = []
+        while let chunk = pending.popLast() {
+            let chunkIDs = Array(chunk)
+            let descriptor = FetchDescriptor<ClipboardItem>(predicate: #Predicate { chunkIDs.contains($0.id) })
+            guard let found = try? context.fetchCount(descriptor) else { return nil }
+            if found == 0 {
+                gone.formUnion(chunk)
+            } else if found < chunk.count, chunk.count > 1 {
+                let middle = chunk.startIndex + chunk.count / 2
+                pending.append(chunk[chunk.startIndex..<middle])
+                pending.append(chunk[middle...])
+            }
+            // Otherwise every id in the chunk is still there. The store does
+            // not enforce unique ids, and rows that share one can make a count
+            // reach or pass the chunk size; such a chunk is never split, so the
+            // loop ends and no size of an existing clip is dropped. A deleted
+            // clip in that chunk keeps its size until a later launch.
+        }
+        return gone
     }
 }
