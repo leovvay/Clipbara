@@ -176,9 +176,13 @@ private struct HistoryRow: View {
                 updateFilteredItems(from: items)
             }
         }
-        // A closed panel goes back to one page.
+        // A closed panel goes back to one page and keeps no decoded thumbnails.
+        // The row stays alive behind the pinboard tabs, so this runs for every
+        // hide, whichever tab is shown.
         .onChange(of: appState.panelController.isVisible) { _, isVisible in
-            if !isVisible, request.limit != HistoryRequest.pageSize {
+            guard !isVisible else { return }
+            ThumbnailImageCache.removeAll()
+            if request.limit != HistoryRequest.pageSize {
                 request.limit = HistoryRequest.pageSize
             }
         }
