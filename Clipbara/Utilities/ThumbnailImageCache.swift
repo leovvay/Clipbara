@@ -15,6 +15,14 @@ struct ThumbnailImageCache {
         return cache
     }()
 
+    /// Drops every decoded thumbnail. The history row calls this once the
+    /// panel has hidden: nothing draws them until it opens again, and while a
+    /// thumbnail is cached Core Animation also keeps its own copy of it, so
+    /// the cache held up to twice its limit after the panel was used.
+    static func removeAll() {
+        cache.removeAllObjects()
+    }
+
     /// - Parameter maxPixelSize: The longest side the card can draw, in pixels.
     static func image(for item: ClipboardItem, maxPixelSize: Int) -> NSImage? {
         let cacheKey = "\(item.id.uuidString)-\(maxPixelSize)" as NSString

@@ -14,7 +14,7 @@ app reports 1.5.7 (53). Moved onto it on 2026-12-13; before that the base was
 | Branch | Based on | What it holds |
 |---|---|---|
 | `perf/memory-and-speed` | the latest upstream release tag | The fixes, one per commit, written to be merged upstream |
-| `local/leovvay` | `perf/memory-and-speed` | The same code plus the commits marked `LOCAL:` (this file, the build script, the build marker, update checks off) |
+| `local/leovvay` | `perf/memory-and-speed` | The same code plus the commits marked `LOCAL:` (this file, the build script, the build marker, update checks off, the thumbnail cache emptied on hide) |
 | `archive/<version>/…` | | The two branches as they were on an older base, kept when they are moved to a new one |
 
 Remotes in this clone: `origin` is `leovvay/Clipbara`, `upstream` is
@@ -39,16 +39,18 @@ what was wrong, how it was measured and what changed.
 6. Count decoded bytes in the thumbnail cache and decode at card size.
 7. Hash and scale copied images off the main thread.
 8. Show an image card's size without loading the image (sizes are kept in
-   `ImageSizes.plist` next to the store, not in the database).
+   `ImageSizes.plist` next to the store, not in the database; at launch the
+   sizes of deleted clips are dropped by counting the saved clips in the
+   store, without reading any image).
 9. Count and look up clips in the store from the navigation bar.
 10. Load the history row a page at a time and filter it in the store.
 11. Keep the PNG when an image is offered as both TIFF and PNG.
 12. Index clips by copy date and content hash (plain SQLite indexes, added
     before the store opens).
 
-Measured on synthetic histories (see `PR-DRAFT.md` in the work folder for the
-full table): idle memory at 10,000 clips went from 208-314 MB to about 35 MB,
-and one text copy from about 1.3 s of main-thread time to about 30 ms.
+Measured on synthetic histories: idle memory at 10,000 clips went from
+208-314 MB to about 35 MB, and one text copy from about 1.3 s of
+main-thread time to about 30 ms.
 Checked again on the 1.5.7 base (2026-12-13, 10,000 clips, official 1.5.7
 against this branch): idle 208 MB against 34 MB; a text copy 1.3-1.4 s
 against 12-55 ms (the Mac was busy; the branch on its old base measured the
@@ -67,8 +69,27 @@ against 50 MB; 600 cards browsed and the panel closed, 403 MB against 124 MB.
   the review prompt reads the short version.
 - `scripts/build-local.sh`: builds the app without making a DMG.
 - This file.
+- Empty the thumbnail cache when the panel has hidden
+  (`ThumbnailImageCache.removeAll()`, called from the history row's
+  `panelController.isVisible` handler in `CardGridView`, which runs for every
+  hide whichever tab is shown). Each decoded thumbnail also keeps a Core
+  Animation copy of itself alive, so after browsing the cache held up to twice
+  its 24 MB limit in the background: on synthetic histories the footprint
+  after browsing and closing the panel went from 124-133 MB to 79-97 MB.
+  It frees nothing after a short look at the first cards (those keep their own
+  pictures). It is local for now: it is not on `perf/memory-and-speed` or in
+  the upstream pull requests.
 
-Nothing from the fix list is local-only: every fix is on the upstream branch.
+Check it on the installed app after the panel has been open and closed again:
+
+```sh
+footprint Clipbara
+```
+
+"CG Raster Data" should be near zero (or missing; image cards that are still
+in view when the panel closes keep about 1 MB each) and "CoreAnimation" about
+1-2 MB. Before this fix, after browsing, they held the decoded thumbnails and
+their Core Animation copies (tens of MB).
 
 The bundle identifier (`com.minsang.PasteClip`), the store location
 (`~/Library/Application Support/com.minsang.PasteClip/`) and the preferences
@@ -91,9 +112,8 @@ with the identifier-based designated requirement and
 `Clipbara-Distribution.entitlements` (no App Sandbox, as shipped). It does not
 make a DMG, touch `appcast.xml` or install anything.
 
-Do not run the build-and-relaunch steps from the repository's `CLAUDE.md`
-with this branch unless you mean to: the Debug build has the real bundle
-identifier and opens the real history.
+Do not build and launch a Debug build of this branch unless you mean to: it
+has the real bundle identifier and opens the real history.
 
 ## Install
 
@@ -152,8 +172,8 @@ git range-diff "$oldbasesha..$oldlocal" "$new..local/leovvay"
 ```
 
 Then update this file (the "Current base" line and anything else that names
-the old version), amend it into the last `LOCAL:` commit, and check the
-version: `git show HEAD:Clipbara/Info.plist | grep -A1 -E 'CFBundle(ShortVersionString|Version)<'`.
+the old version), amend it into the last `LOCAL:` commit that changes this
+file, and check the version: `git show HEAD:Clipbara/Info.plist | grep -A1 -E 'CFBundle(ShortVersionString|Version)<'`.
 
 Before the force-push, keep the old tips on `origin`, so nothing is lost:
 
@@ -188,7 +208,8 @@ where the fixes depend on the panel being shown, hidden or redrawn:
   the scroll nears the end, and goes back to one page when
   `panelController.isVisible` turns false (a hidden row can still hold two
   pages: the scroll position stays near the end and loads the next one); the
-  search and filters reach the store through its request.
+  search and filters reach the store through its request. The same handler
+  empties the thumbnail cache (the `LOCAL:` fix above).
 - `NavigationBarView`: the Clear History count is taken when the panel opens
   (`panelPresentationID`), when History is shown, and after each save while
   `panelController.isVisible` is true.
